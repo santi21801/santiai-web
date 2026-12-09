@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SantiAI - Chat IA</title>
+    <style>
+        body { background: #121212; color: white; font-family: system-ui, -apple-system, sans-serif; display: flex; justify-content: center; margin: 0; height: 100vh; }
+        .chat-box { width: 100%; max-width: 720px; display: flex; flex-direction: column; padding: 15px; box-sizing: border-box; }
+        .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #2A2A2A; }
+        .header-btns { display: flex; gap: 8px; }
+        #mensajes { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 0; }
+        .burbuja { padding: 12px 16px; border-radius: 15px; max-width: 85%; line-height: 1.5; word-wrap: break-word; }
+        .user { background: #6200EE; align-self: flex-end; white-space: pre-wrap; }
+        .ia { background: #1E1E24; align-self: flex-start; border: 1px solid #2E2E38; }
+        .ia h1, .ia h2, .ia h3 { margin: 8px 0 6px 0; color: #00F5D4; }
+        .ia p { margin: 6px 0; }
+        .ia ul, .ia ol { margin: 6px 0; padding-left: 20px; }
+        .ia code { background: #111116; color: #00F5D4; padding: 2px 6px; border-radius: 5px; font-family: Consolas, monospace; font-size: 0.9em; }
+        .ia pre { background: #0D0D12; border: 1px solid #333; border-radius: 10px; padding: 12px; overflow-x: auto; position: relative; margin: 10px 0; }
+        .ia pre code { background: transparent; color: #E0E0E0; padding: 0; font-size: 0.88em; }
+        .btn-copiar { position: absolute; top: 6px; right: 6px; background: #2A2A35; color: #00F5D4; border: 1px solid #444; border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer; }
+        .burbuja img { max-width: 100%; border-radius: 12px; margin-top: 8px; display: block; }
+        .btn-descarga { display: inline-block; margin-top: 10px; padding: 8px 14px; background: #00C853; color: #000; font-weight: bold; border-radius: 8px; cursor: pointer; border: none; }
+        #preview-adjunto { font-size: 13px; color: #00F5D4; padding: 4px 8px; display: none; }
+        .input-area { display: flex; gap: 8px; padding-top: 8px; align-items: center; }
+        input[type="text"] { flex: 1; padding: 12px; border-radius: 10px; border: none; background: #1E1E1E; color: white; font-size: 15px; outline: none; }
+        button.send-btn { padding: 12px 16px; border-radius: 10px; border: none; background: #6200EE; color: white; font-weight: bold; cursor: pointer; }
+        .btn-icon { background: #2A2A2A; color: white; border: none; border-radius: 10px; font-size: 14px; padding: 9px 13px; cursor: pointer; font-weight: bold; }
+        .btn-img-mode { background: #00897B; }
+    </style>
+</head>
+<body>
+    <div class="chat-box">
+        <div class="header">
+            <h2 style="margin:0;">🤖 SantiAI</h2>
+            <div class="header-btns">
+                <button class="btn-icon btn-img-mode" onclick="pedirImagenAparte()" title="Crear imagen con IA">🎨 Crear Imagen</button>
+                <button class="btn-icon" onclick="limpiarChatLocal()" title="Limpiar mi chat">🧹 Nuevo Chat</button>
+            </div>
+        </div>
+        <div id="mensajes"></div>
+        <div id="preview-adjunto"></div>
+        <div class="input-area">
+            <input type="file" id="fileInput" style="display:none" onchange="procesarAdjunto(event)">
+            <button class="btn-icon" onclick="document.getElementById('fileInput').click()" title="Adjuntar imagen o archivo">📎</button>
+            <input type="text" id="txt" placeholder="Pregúntale algo a SantiAI..." onkeypress="if(event.key==='Enter') enviar()">
+            <button class="send-btn" onclick="enviar()">Enviar</button>
+        </div>
+    </div>
+    <script>
+        function cargarScript(url) {
+            const s = document.createElement("script");
+            s.src = url;
+            document.head.appendChild(s);
+        }
+        cargarScript("https://" + "js.puter" + ".com/v2/");
+        cargarScript("https://" + "cdn.jsdelivr" + ".net/npm/marked/marked.min.js");
+
+        const BASE_SERVER = "https://santiai-server" + ".hostless.app";
+        const box = document.getElementById("mensajes");
+        const input = document.getElementById("txt");
+        const preview = document.getElementById("preview-adjunto");
+
+        let imagenBase64 = null, archivoNombre = null, archivoTexto = null;
+        let chatLocal = JSON.parse(localStorage.getItem("santiai_chat") || "[]");
+
+        function guardarChatLocal() {
+            localStorage.setItem("santiai_chat", JSON.stringify(chatLocal.slice(-30)));
+        }
+
+        function limpiarChatLocal() {
+            chatLocal = [];
+            localStorage.removeItem("santiai_chat");
+            box.innerHTML = "";
+            agregarBurbuja("¡Habla causa! Soy **SantiAI**. Pregúntame lo que quieras, adjunta archivos con 📎 o usa **🎨 Crear Imagen**.", "ia", null, false);
+        }
+
+        function procesarAdjunto(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            if (file.type.startsWith("image/")) {
+                reader.onload = () => {
+                    imagenBase64 = reader.result; archivoNombre = null; archivoTexto = null;
+                    preview.style.display = "block"; preview.textContent = "🖼️ Imagen lista: " + file.name;
+                };
+                reader.readAsDataURL(file);
+            } else {
+                reader.onload = () => {
+                    archivoNombre = file.name; archivoTexto = reader.result; imagenBase64 = null;
+                    preview.style.display = "block"; preview.textContent = "📄 Archivo listo: " + file.name;
+                };
+                reader.readAsText(file);
+            }
+        }
+
+        function renderizarMarkdown(contenedor, textoMarkdown) {
+            contenedor.innerHTML = window.marked ? marked.parse(textoMarkdown) : textoMarkdown;
+            contenedor.querySelectorAll("pre").forEach(pre => {
+                const btn = document.createElement("button");
+                btn.className = "btn-copiar";
+                btn.textContent = "Copiar";
+                btn.onclick = () => {
+                    const code = pre.querySelector("code")?.innerText || pre.innerText;
+                    navigator.clipboard.writeText(code);
+                    btn.textContent = "¡Copiado!";
+                    setTimeout(() => btn.textContent = "Copiar", 1500);
+                };
+                pre.appendChild(btn);
+            });
+        }
+
+        function agregarBurbuja(texto, clase, imgSrc = null, guardar = true) {
+            const div = document.createElement("div");
+            div.className = "burbuja " + clase;
+            if (clase === "ia") renderizarMarkdown(div, texto);
+            else div.textContent = texto;
+            if (imgSrc) {
+                const img = document.createElement("img");
+                img.src = imgSrc;
+                div.appendChild(img);
+            }
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+            if (guardar) {
+                chatLocal.push({ texto, clase });
+                guardarChatLocal();
+            }
+            return div;
+        }
+
+        // Cargar chat privado del visitante al abrir
+        if (chatLocal.length > 0) {
+            chatLocal.forEach(m => agregarBurbuja(m.texto, m.clase, null, false));
+        } else {
+            limpiarChatLocal();
+        }
+
+        async function pedirImagenAparte() {
+            const instrucciones = prompt("🎨 Describe qué imagen quieres crear (ej: Un cartel neón que diga Soy SantiAI):");
+            if (!instrucciones || !instrucciones.trim()) return;
+
+            agregarBurbuja("🎨 Crear imagen: " + instrucciones, "user");
+            const cargando = agregarBurbuja("Generando imagen con Nano Banana 2.1...", "ia", null, false);
+
+            try {
+                const imgElement = await puter.ai.txt2img(instrucciones.trim(), { model: "google/gemini-nano-banana-2.1" });
+                cargando.textContent = "🎨 Aquí tienes tu imagen:";
+                cargando.appendChild(imgElement);
+
+                const btn = document.createElement("button");
+                btn.className = "btn-descarga";
+                btn.textContent = "⬇️ Descargar imagen";
+                btn.onclick = () => {
+                    const a = document.createElement("a");
+                    a.href = imgElement.src;
+                    a.download = "SantiAI_imagen.png";
+                    a.click();
+                };
+                cargando.appendChild(btn);
+            } catch (err) {
+                cargando.textContent = "❌ Error al generar imagen: " + (typeof err === "object" ? JSON.stringify(err) : err);
+            }
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function enviar() {
+            const pregunta = input.value.trim();
+            if (!pregunta && !imagenBase64 && !archivoTexto) return;
+
+            agregarBurbuja(pregunta || (archivoNombre ? "📄 " + archivoNombre : "🖼️ Imagen enviada"), "user", imagenBase64);
+            const payload = { Mensaje: pregunta, ImagenBase64: imagenBase64, ArchivoNombre: archivoNombre, ArchivoTexto: archivoTexto };
+
+            input.value = ""; imagenBase64 = null; archivoNombre = null; archivoTexto = null;
+            preview.style.display = "none"; document.getElementById("fileInput").value = "";
+
+            const cargando = agregarBurbuja("Pensando...", "ia", null, false);
+
+            try {
+                const res = await fetch(BASE_SERVER + "/api/preguntar", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                let resp = data.respuesta || data.error || "Sin respuesta.";
+
+                // Limpiar comandos internos de PC o imagen si llegaran a salir en texto
+                resp = resp.replace(/\[PC:.*?\]/gi, "").replace(/\[IMAGEN:.*?\]/gi, "Usa el botón **🎨 Crear Imagen** de arriba para dibujar.").trim();
+
+                const matchFile = resp.match(/\[ARCHIVO:(.*?)\]([\s\S]*?)\[\/ARCHIVO\]/i);
+                if (matchFile) {
+                    const nombreArchivo = matchFile[1].trim();
+                    const contenidoArchivo = matchFile[2].trim();
+                    const textoLimpio = resp.replace(matchFile[0], "").trim();
+                    renderizarMarkdown(cargando, textoLimpio || `✅ Archivo **${nombreArchivo}** generado:`);
+                    const btn = document.createElement("button");
+                    btn.className = "btn-descarga";
+                    btn.textContent = "⬇️ Descargar " + nombreArchivo;
+                    btn.onclick = () => {
+                        const blob = new Blob([contenidoArchivo], { type: "text/plain;charset=utf-8" });
+                        const a = document.createElement("a");
+                        a.href = URL.createObjectURL(blob);
+                        a.download = nombreArchivo;
+                        a.click();
+                    };
+                    cargando.appendChild(btn);
+                    chatLocal.push({ texto: textoLimpio || `Archivo ${nombreArchivo} generado`, clase: "ia" });
+                    guardarChatLocal();
+                    box.scrollTop = box.scrollHeight;
+                    return;
+                }
+
+                renderizarMarkdown(cargando, resp);
+                chatLocal.push({ texto: resp, clase: "ia" });
+                guardarChatLocal();
+                box.scrollTop = box.scrollHeight;
+            } catch (err) {
+                cargando.textContent = "❌ Error: " + err.message;
+            }
+        }
+    </script>
+</body>
+</html>
